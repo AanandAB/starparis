@@ -11,7 +11,7 @@
 
 import { z } from 'zod';
 import type { AuthContext, Env } from './types';
-import { effectivePermissions, type Grants, type RoleKey } from './policy';
+import { effectivePermissions, systemRoleBase, type Grants, type RoleKey } from './policy';
 import {
   newRefreshToken,
   normalisePhone,
@@ -107,7 +107,8 @@ export async function login(env: Env, input: LoginInput): Promise<AuthResult> {
 
   const device = await resolveDevice(env, user, input);
   const grants = await loadGrants(env, user.id);
-  const permissions = effectivePermissions(user.role_key as RoleKey, grants);
+  const base = await loadRolePermissions(env, user.tenant_id, user.role_key);
+  const permissions = effectivePermissions(user.role_key, grants, base);
   const tokens = await issueTokens(env, user, device.id, permissions);
 
   await env.DB.prepare(
@@ -289,7 +290,8 @@ export async function refreshSession(
     .run();
 
   const grants = await loadGrants(env, row.id);
-  const permissions = effectivePermissions(row.role_key as RoleKey, grants);
+  const base = await loadRolePermissions(env, row.tenant_id, row.role_key);
+  const permissions = effectivePermissions(row.role_key, grants, base);
   const tokens = await issueTokens(env, row, row.refresh_device_id, permissions);
 
   // Keep the rotation chain so a reuse can be traced back through devices.
@@ -419,4 +421,23 @@ async function loadGrants(env: Env, userId: string): Promise<Grants> {
     (grants as Record<string, string>)[row.permission] = row.scope;
   }
   return grants;
+}
+
+/** A role's own permission set: the built-in matrix for a system role, or the
+ * stored permissions for a custom role. */
+async function loadRolePermissions(
+  env: Env,
+  tenantId: string,
+  roleKey: string,
+): Promise<Record<string, string>> {
+  const system = systemRoleBase(roleKey);
+  if (system) return system;
+  const { results } = await env.DB.prepare(
+    'SELECT permission, scope FROM role_permissions WHERE tenant_id = ? AND role_key = ?',
+  )
+    .bind(tenantId, roleKey)
+    .all<{ permission: string; scope: string }>();
+  const base: Record<string, string> = {};
+  for (const row of results ?? []) base[row.permission] = row.scope;
+  return base;
 }

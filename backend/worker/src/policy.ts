@@ -162,23 +162,30 @@ export function mergeScopes(
   return SCOPE_RANK[a] >= SCOPE_RANK[b] ? a : b;
 }
 
+/** The built-in permission set for a system role, or null for a custom role. */
+export function systemRoleBase(role: string): Record<string, string> | null {
+  const entry = (
+    DEFAULT_ROLE_PERMISSIONS as Record<string, Partial<Record<Permission, Scope>>>
+  )[role];
+  return entry ? (entry as Record<string, string>) : null;
+}
+
 /**
- * Role permissions merged with explicit grants. Grants only ever ADD scope,
- * never take a role's own permission away, so the owner cannot accidentally
- * lock themselves or a role out.
+ * A role's permissions merged with explicit grants. `base` is the role's own
+ * set — the built-in matrix for a system role, or the stored permissions for a
+ * custom role. Grants only ever ADD scope, never take a role's own permission
+ * away, so the owner cannot accidentally lock a role out.
  */
 export function effectivePermissions(
-  role: RoleKey,
+  role: string,
   grants: Grants,
-): Record<Permission, Scope> {
-  const base = (DEFAULT_ROLE_PERMISSIONS[role] ?? {}) as Record<
-    Permission,
-    Scope
-  >;
-  const merged: Record<Permission, Scope> = { ...base };
+  base?: Record<string, string>,
+): Record<string, string> {
+  const resolved = base ?? systemRoleBase(role) ?? {};
+  const merged: Record<string, string> = { ...resolved };
   for (const [permission, scope] of Object.entries(grants)) {
-    const key = permission as Permission;
-    merged[key] = mergeScopes(base[key], scope) ?? scope;
+    merged[permission] =
+      mergeScopes(resolved[permission] as Scope | undefined, scope) ?? scope;
   }
   return merged;
 }
@@ -199,11 +206,17 @@ export function may(
 
 /** Row-level check: the answer depends on the row, not just the permission. */
 export function permits(
-  ctx: { role: RoleKey; userId: string; branchId: string | null },
+  ctx: {
+    role: RoleKey;
+    permissions: Record<string, string>;
+    userId: string;
+    branchId: string | null;
+  },
   permission: Permission,
   row: { branchId?: string | null; assigneeId?: string | null; ownerId?: string | null },
 ): boolean {
-  const scope = scopeFor(ctx.role, permission);
+  const scope = (ctx.permissions[permission] ??
+    scopeFor(ctx.role, permission)) as Scope | null;
   if (scope === null) return false;
   switch (scope) {
     case 'all':

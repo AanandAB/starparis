@@ -737,7 +737,7 @@ async function patchRow(
   const rowBranch = (existing['branch_id'] as string | null) ?? null;
   if (
     !permits(
-      { role: asRole(ctx.role), userId: ctx.userId, branchId: ctx.branchId },
+      { role: asRole(ctx.role), userId: ctx.userId, branchId: ctx.branchId, permissions: ctx.permissions },
       def.permission,
       { branchId: rowBranch, ownerId: (existing['created_by'] as string) ?? null },
     )
@@ -1079,7 +1079,7 @@ async function insertPayment(
 
   if (
     !permits(
-      { role: asRole(ctx.role), userId: ctx.userId, branchId: ctx.branchId },
+      { role: asRole(ctx.role), userId: ctx.userId, branchId: ctx.branchId, permissions: ctx.permissions },
       'payment.take',
       { branchId: (invoice['branch_id'] as string | null) ?? null, ownerId: null },
     )
@@ -1188,7 +1188,7 @@ async function insertCreditNote(
 
   if (
     !permits(
-      { role: asRole(ctx.role), userId: ctx.userId, branchId: ctx.branchId },
+      { role: asRole(ctx.role), userId: ctx.userId, branchId: ctx.branchId, permissions: ctx.permissions },
       'credit.note.issue',
       { branchId: (invoice['branch_id'] as string | null) ?? null, ownerId: null },
     )

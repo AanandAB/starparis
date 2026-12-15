@@ -11,7 +11,7 @@
  *    account. That is a real support incident avoided, not a nicety.
  */
 import { z } from 'zod';
-import { can, GRANTABLE_PERMISSIONS, type Permission, type RoleKey } from './policy';
+import { can, DEFAULT_ROLE_PERMISSIONS, GRANTABLE_PERMISSIONS, type Permission, type RoleKey } from './policy';
 import { hashPassword } from './crypto';
 import type { Env } from './types';
 
@@ -29,7 +29,7 @@ export const ROLES: RoleKey[] = [
 export const createStaffSchema = z.object({
   name: z.string().trim().min(2).max(80),
   phone: z.string().trim().min(8).max(20),
-  role: z.enum(ROLES as [RoleKey, ...RoleKey[]]),
+  role: z.string().trim().min(2).max(40),
   branch_id: z.string().uuid().nullable().optional(),
   // Long enough to matter, short enough to type at a counter.
   password: z.string().min(8).max(200),
@@ -42,7 +42,7 @@ export const createStaffSchema = z.object({
 
 export const updateStaffSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
-  role: z.enum(ROLES as [RoleKey, ...RoleKey[]]).optional(),
+  role: z.string().trim().min(2).max(40).optional(),
   active: z.boolean().optional(),
   password: z.string().min(8).max(200).optional(),
   pin: z.string().regex(/^\d{4}$/, 'A PIN is four digits.').nullable().optional(),
@@ -115,7 +115,7 @@ const ROLE_NAMES: Record<RoleKey, string> = {
  * hand: the task workflow already names designers and drivers, and a shop that
  * cannot create the person the workflow expects is stuck for no good reason.
  */
-async function roleIdFor(env: Env, tenantId: string, key: RoleKey): Promise<string | null> {
+async function roleIdFor(env: Env, tenantId: string, key: string): Promise<string | null> {
   const row = await env.DB.prepare(
     'SELECT id FROM roles WHERE tenant_id = ? AND role_key = ?',
   )
@@ -123,13 +123,17 @@ async function roleIdFor(env: Env, tenantId: string, key: RoleKey): Promise<stri
     .first<{ id: string }>();
   if (row) return row.id;
 
+  // Only built-in roles are created on first use. A custom role must already
+  // exist (created in Settings) so it carries the permission set the owner gave it.
+  if (!(key in DEFAULT_ROLE_PERMISSIONS)) return null;
+
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   await env.DB.prepare(
     `INSERT INTO roles (id, tenant_id, role_key, name, is_system, created_at, updated_at)
      VALUES (?, ?, ?, ?, 1, ?, ?)`,
   )
-    .bind(id, tenantId, key, ROLE_NAMES[key], now, now)
+    .bind(id, tenantId, key, ROLE_NAMES[key as RoleKey], now, now)
     .run();
 
   return id;

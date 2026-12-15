@@ -81,6 +81,14 @@ import {
   updateStaff,
   updateStaffSchema,
 } from './staff';
+import {
+  createRole,
+  createRoleSchema,
+  deleteRole,
+  listRoles,
+  updateRole,
+  updateRoleSchema,
+} from './roles';
 import { loadSettings, saveSettings, settingsSchema } from './settings';
 import { prepareVendorJobPatch } from './vendors';
 import { currentHead, pullChanges, pushMutations } from './sync';
@@ -698,6 +706,64 @@ app.put('/v1/staff/:id/grants', async (c) => {
     );
   }
   return c.json({ staff: result.staff });
+});
+
+app.get('/v1/roles', async (c) => {
+  const ctx = c.get('auth');
+  const session = await loadSession(c.env, ctx);
+  if (!session.ok) return c.json(error(session.code, session.message), 401);
+  if (!can(ctx.role as never, 'user.manage')) {
+    return c.json(error('PERMISSION_DENIED', 'Only the owner manages roles.'), 403);
+  }
+  return c.json({ roles: await listRoles(c.env, ctx.tenantId) });
+});
+
+app.post('/v1/roles', async (c) => {
+  const ctx = c.get('auth');
+  const session = await loadSession(c.env, ctx);
+  if (!session.ok) return c.json(error(session.code, session.message), 401);
+  if (!can(ctx.role as never, 'user.manage')) {
+    return c.json(error('PERMISSION_DENIED', 'Only the owner manages roles.'), 403);
+  }
+  const parsed = createRoleSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json(error('BAD_REQUEST', parsed.error.issues[0]?.message ?? 'Check the details.'), 400);
+  }
+  const result = await createRole(c.env, ctx.tenantId, parsed.data);
+  if (!result.ok) return c.json(error(result.code!, result.message!), 409);
+  return c.json({ role: result.role }, 201);
+});
+
+app.patch('/v1/roles/:key', async (c) => {
+  const ctx = c.get('auth');
+  const session = await loadSession(c.env, ctx);
+  if (!session.ok) return c.json(error(session.code, session.message), 401);
+  if (!can(ctx.role as never, 'user.manage')) {
+    return c.json(error('PERMISSION_DENIED', 'Only the owner manages roles.'), 403);
+  }
+  const parsed = updateRoleSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json(error('BAD_REQUEST', parsed.error.issues[0]?.message ?? 'Check the details.'), 400);
+  }
+  const result = await updateRole(c.env, ctx.tenantId, c.req.param('key'), parsed.data);
+  if (!result.ok) {
+    return c.json(error(result.code!, result.message!), result.code === 'NOT_FOUND' ? 404 : 409);
+  }
+  return c.json({ role: result.role });
+});
+
+app.delete('/v1/roles/:key', async (c) => {
+  const ctx = c.get('auth');
+  const session = await loadSession(c.env, ctx);
+  if (!session.ok) return c.json(error(session.code, session.message), 401);
+  if (!can(ctx.role as never, 'user.manage')) {
+    return c.json(error('PERMISSION_DENIED', 'Only the owner manages roles.'), 403);
+  }
+  const result = await deleteRole(c.env, ctx.tenantId, c.req.param('key'));
+  if (!result.ok) {
+    return c.json(error(result.code!, result.message!), result.code === 'NOT_FOUND' ? 404 : 409);
+  }
+  return c.json({ ok: true });
 });
 
 app.get('/v1/reports/vat', async (c) => {
