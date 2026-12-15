@@ -5,6 +5,7 @@ import 'package:starparis_design/starparis_design.dart';
 import '../app_config.dart';
 import '../tour/section_tour.dart';
 import '../providers.dart';
+import '../sales/roles_service.dart';
 import '../sales/staff_service.dart';
 
 /// Staff — who can sign in, and what they are allowed to do.
@@ -50,6 +51,16 @@ class StaffScreen extends ConsumerStatefulWidget {
 
 class _StaffScreenState extends ConsumerState<StaffScreen> {
   late Future<List<StaffMember>> _staff = _load();
+  late final Future<List<Role>> _roles = _loadRoles();
+
+  Future<List<Role>> _loadRoles() {
+    final bootstrap = ref.read(bootstrapProvider);
+    final service = RolesService(
+      baseUrl: AppConfig.apiBaseUrl,
+      tokenProvider: bootstrap.auth.accessToken,
+    );
+    return service.list().whenComplete(service.dispose);
+  }
 
   Future<List<StaffMember>> _load() {
     final bootstrap = ref.read(bootstrapProvider);
@@ -63,9 +74,11 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
   void _refresh() => setState(() => _staff = _load());
 
   Future<void> _add() async {
+    final roles = await _roles;
+    if (!mounted) return;
     final draft = await showDialog<_NewStaff>(
       context: context,
-      builder: (_) => const _NewStaffDialog(),
+      builder: (_) => _NewStaffDialog(roles: roles),
     );
     if (draft == null || !mounted) return;
 
@@ -95,9 +108,11 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
   }
 
   Future<void> _edit(StaffMember member) async {
+    final roles = await _roles;
+    if (!mounted) return;
     final change = await showDialog<_StaffChange>(
       context: context,
-      builder: (_) => _EditStaffDialog(member: member),
+      builder: (_) => _EditStaffDialog(member: member, roles: roles),
     );
     if (change == null || !mounted) return;
 
@@ -306,7 +321,9 @@ class _NewStaff {
 }
 
 class _NewStaffDialog extends StatefulWidget {
-  const _NewStaffDialog();
+  const _NewStaffDialog({required this.roles});
+
+  final List<Role> roles;
 
   @override
   State<_NewStaffDialog> createState() => _NewStaffDialogState();
@@ -388,24 +405,14 @@ class _NewStaffDialogState extends State<_NewStaffDialog> {
               DropdownButtonFormField<String>(
                 initialValue: _role,
                 decoration: const InputDecoration(labelText: 'Role'),
-                items: const <DropdownMenuItem<String>>[
-                  DropdownMenuItem(value: 'manager', child: Text('Manager')),
-                  DropdownMenuItem(
-                    value: 'counter',
-                    child: Text('Sales / Counter'),
-                  ),
-                  DropdownMenuItem(value: 'designer', child: Text('Designer')),
-                  DropdownMenuItem(value: 'operator', child: Text('Operator')),
-                  DropdownMenuItem(
-                    value: 'accountant',
-                    child: Text('Accountant'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'vendor_coordinator',
-                    child: Text('Vendor coordinator'),
-                  ),
-                  DropdownMenuItem(value: 'driver', child: Text('Driver')),
-                ],
+                items: widget.roles
+                    .map(
+                      (role) => DropdownMenuItem<String>(
+                        value: role.roleKey,
+                        child: Text(role.name),
+                      ),
+                    )
+                    .toList(growable: false),
                 onChanged: (value) => setState(() => _role = value ?? _role),
               ),
               const SizedBox(height: StarSpace.sm),
@@ -480,9 +487,10 @@ class _StaffChange {
 }
 
 class _EditStaffDialog extends StatefulWidget {
-  const _EditStaffDialog({required this.member});
+  const _EditStaffDialog({required this.member, required this.roles});
 
   final StaffMember member;
+  final List<Role> roles;
 
   @override
   State<_EditStaffDialog> createState() => _EditStaffDialogState();
@@ -556,25 +564,14 @@ class _EditStaffDialogState extends State<_EditStaffDialog> {
               DropdownButtonFormField<String>(
                 initialValue: _role,
                 decoration: const InputDecoration(labelText: 'Role'),
-                items: const <DropdownMenuItem<String>>[
-                  DropdownMenuItem(value: 'owner', child: Text('Owner')),
-                  DropdownMenuItem(value: 'manager', child: Text('Manager')),
-                  DropdownMenuItem(
-                    value: 'counter',
-                    child: Text('Sales / Counter'),
-                  ),
-                  DropdownMenuItem(value: 'designer', child: Text('Designer')),
-                  DropdownMenuItem(value: 'operator', child: Text('Operator')),
-                  DropdownMenuItem(
-                    value: 'accountant',
-                    child: Text('Accountant'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'vendor_coordinator',
-                    child: Text('Vendor coordinator'),
-                  ),
-                  DropdownMenuItem(value: 'driver', child: Text('Driver')),
-                ],
+                items: widget.roles
+                    .map(
+                      (role) => DropdownMenuItem<String>(
+                        value: role.roleKey,
+                        child: Text(role.name),
+                      ),
+                    )
+                    .toList(growable: false),
                 onChanged: (value) => setState(() => _role = value ?? _role),
               ),
               const SizedBox(height: StarSpace.sm),

@@ -4,6 +4,7 @@ import 'package:starparis_design/starparis_design.dart';
 
 import '../app_config.dart';
 import '../providers.dart';
+import '../sales/roles_service.dart';
 import '../sales/settings_service.dart';
 import '../tour/app_tour.dart';
 
@@ -219,6 +220,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: StarSpace.xl),
             StarSectionHeader(
+              title: 'Roles',
+              subtitle: 'The roles your staff hold. Add a role and choose what it may do.',
+            ),
+            const _RolesSection(),
+            const SizedBox(height: StarSpace.xl),
+            StarSectionHeader(
               title: 'Help',
               subtitle: 'Replay the guided tour that walks new staff through the app.',
             ),
@@ -263,6 +270,288 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           suffixText: suffix,
         ),
       ),
+    );
+  }
+}
+
+/// The owner's roles: built-in ones plus the roles they created, each with the
+/// permissions it carries. System roles are read-only.
+class _RolesSection extends ConsumerStatefulWidget {
+  const _RolesSection();
+
+  @override
+  ConsumerState<_RolesSection> createState() => _RolesSectionState();
+}
+
+class _RolesSectionState extends ConsumerState<_RolesSection> {
+  late Future<List<Role>> _roles = _load();
+
+  Future<List<Role>> _load() {
+    final bootstrap = ref.read(bootstrapProvider);
+    final service = RolesService(
+      baseUrl: AppConfig.apiBaseUrl,
+      tokenProvider: bootstrap.auth.accessToken,
+    );
+    return service.list().whenComplete(service.dispose);
+  }
+
+  void _refresh() => setState(() => _roles = _load());
+
+  void _say(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  RolesService _service() => RolesService(
+    baseUrl: AppConfig.apiBaseUrl,
+    tokenProvider: ref.read(bootstrapProvider).auth.accessToken,
+  );
+
+  Future<void> _add() async {
+    final draft = await showDialog<_RoleDraft>(
+      context: context,
+      builder: (_) => const _RoleDialog(),
+    );
+    if (draft == null || !mounted) return;
+    final service = _service();
+    try {
+      await service.create(draft.name, draft.permissions);
+      _refresh();
+    } catch (error) {
+      _say('$error');
+    } finally {
+      service.dispose();
+    }
+  }
+
+  Future<void> _edit(Role role) async {
+    final draft = await showDialog<_RoleDraft>(
+      context: context,
+      builder: (_) => _RoleDialog(role: role),
+    );
+    if (draft == null || !mounted) return;
+    final service = _service();
+    try {
+      await service.update(
+        role.roleKey,
+        name: draft.name,
+        permissions: draft.permissions,
+      );
+      _refresh();
+    } catch (error) {
+      _say('$error');
+    } finally {
+      service.dispose();
+    }
+  }
+
+  Future<void> _delete(Role role) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove "${role.name}"?'),
+        content: const Text('Staff who hold this role must be reassigned first.'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final service = _service();
+    try {
+      await service.delete(role.roleKey);
+      _refresh();
+    } catch (error) {
+      _say('$error');
+    } finally {
+      service.dispose();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FutureBuilder<List<Role>>(
+      future: _roles,
+      builder: (context, snapshot) {
+        final roles = snapshot.data ?? const <Role>[];
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(StarSpace.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        '${roles.length} role${roles.length == 1 ? '' : 's'}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _add,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add role'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: StarSpace.sm),
+                if (snapshot.connectionState == ConnectionState.waiting)
+                  const StarSkeletonList(rows: 4, rowHeight: 48)
+                else if (snapshot.hasError)
+                  Text(
+                    '${snapshot.error}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  )
+                else
+                  for (final role in roles)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        role.isSystem ? Icons.lock_outline : Icons.badge_outlined,
+                        size: 20,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      title: Text(role.name),
+                      subtitle: Text(
+                        role.isSystem
+                            ? 'Built-in'
+                            : '${role.permissions.length} permission${role.permissions.length == 1 ? '' : 's'}',
+                      ),
+                      trailing: role.isSystem
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 20),
+                              tooltip: 'Remove role',
+                              onPressed: () => _delete(role),
+                            ),
+                      onTap: role.isSystem ? null : () => _edit(role),
+                    ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RoleDraft {
+  const _RoleDraft({required this.name, required this.permissions});
+
+  final String name;
+  final Map<String, String> permissions;
+}
+
+class _RoleDialog extends StatefulWidget {
+  const _RoleDialog({this.role});
+
+  final Role? role;
+
+  @override
+  State<_RoleDialog> createState() => _RoleDialogState();
+}
+
+class _RoleDialogState extends State<_RoleDialog> {
+  late final TextEditingController _name = TextEditingController(
+    text: widget.role?.name ?? '',
+  );
+  late final Set<String> _selected = {...?widget.role?.permissions.keys};
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Map<String, String> get _permissions {
+    final map = <String, String>{};
+    for (final option in rolePermissionOptions) {
+      if (_selected.contains(option.key)) map[option.key] = option.scope;
+    }
+    return map;
+  }
+
+  void _save() {
+    final name = _name.text.trim();
+    if (name.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Give the role a name.')),
+      );
+      return;
+    }
+    Navigator.pop(context, _RoleDraft(name: name, permissions: _permissions));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final editing = widget.role != null;
+    return AlertDialog(
+      title: Text(editing ? 'Edit role' : 'New role'),
+      content: SizedBox(
+        width: dialogWidth(context, max: 480),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              TextField(
+                controller: _name,
+                autofocus: !editing,
+                decoration: const InputDecoration(labelText: 'Role name'),
+              ),
+              const SizedBox(height: StarSpace.md),
+              Text('Permissions', style: theme.textTheme.titleSmall),
+              const SizedBox(height: StarSpace.xs),
+              Text(
+                'What this role is allowed to do.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: StarSpace.sm),
+              for (final option in rolePermissionOptions)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  dense: true,
+                  title: Text(option.label),
+                  value: _selected.contains(option.key),
+                  onChanged: (checked) => setState(() {
+                    if (checked ?? false) {
+                      _selected.add(option.key);
+                    } else {
+                      _selected.remove(option.key);
+                    }
+                  }),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: Text(editing ? 'Save' : 'Create'),
+        ),
+      ],
     );
   }
 }
