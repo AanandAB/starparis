@@ -6,6 +6,7 @@ import '../app_config.dart';
 import '../providers.dart';
 import '../sales/roles_service.dart';
 import '../sales/settings_service.dart';
+import '../sales/workflow_service.dart';
 import '../tour/app_tour.dart';
 
 /// Settings — the values printed on every document, and the rate charged on
@@ -224,6 +225,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               subtitle: 'The roles your staff hold. Add a role and choose what it may do.',
             ),
             const _RolesSection(),
+            const SizedBox(height: StarSpace.xl),
+            StarSectionHeader(
+              title: 'Production workflow',
+              subtitle: 'The steps every job splits into, and the role that does each one. New orders use this; existing jobs keep their tasks.',
+            ),
+            const _WorkflowSection(),
             const SizedBox(height: StarSpace.xl),
             StarSectionHeader(
               title: 'Help',
@@ -554,4 +561,234 @@ class _RoleDialogState extends State<_RoleDialog> {
       ],
     );
   }
+}
+
+/// The production flow: the ordered stages every job splits into, and the role
+/// that does each one. Editing it changes what new orders create — jobs already
+/// on the board keep their tasks.
+class _WorkflowSection extends ConsumerStatefulWidget {
+  const _WorkflowSection();
+
+  @override
+  ConsumerState<_WorkflowSection> createState() => _WorkflowSectionState();
+}
+
+class _WorkflowSectionState extends ConsumerState<_WorkflowSection> {
+  bool _loaded = false;
+  bool _busy = false;
+  List<Role> _roles = const <Role>[];
+  final List<_StageDraft> _stages = <_StageDraft>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final stage in _stages) {
+      stage.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final bootstrap = ref.read(bootstrapProvider);
+    final rolesService = RolesService(
+      baseUrl: AppConfig.apiBaseUrl,
+      tokenProvider: bootstrap.auth.accessToken,
+    );
+    final workflowService = WorkflowService(
+      baseUrl: AppConfig.apiBaseUrl,
+      tokenProvider: bootstrap.auth.accessToken,
+    );
+    try {
+      final roles = await rolesService.list();
+      final stages = await workflowService.list();
+      if (!mounted) return;
+      setState(() {
+        _roles = roles;
+        _stages
+          ..clear()
+          ..addAll(stages.map((s) => _StageDraft(s.name, s.role)));
+        _loaded = true;
+      });
+    } finally {
+      rolesService.dispose();
+      workflowService.dispose();
+    }
+  }
+
+  void _say(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _add() {
+    setState(() {
+      _stages.add(
+        _StageDraft('', _roles.isEmpty ? 'operator' : _roles.first.roleKey),
+      );
+    });
+  }
+
+  void _remove(int index) {
+    setState(() => _stages.removeAt(index).dispose());
+  }
+
+  void _move(int index, int delta) {
+    final target = index + delta;
+    if (target < 0 || target >= _stages.length) return;
+    setState(() {
+      final stage = _stages.removeAt(index);
+      _stages.insert(target, stage);
+    });
+  }
+
+  Future<void> _save() async {
+    for (final stage in _stages) {
+      if (stage.name.text.trim().length < 2) {
+        _say('Give every stage a name.');
+        return;
+      }
+    }
+    setState(() => _busy = true);
+    final service = WorkflowService(
+      baseUrl: AppConfig.apiBaseUrl,
+      tokenProvider: ref.read(bootstrapProvider).auth.accessToken,
+    );
+    try {
+      await service.save([
+        for (final s in _stages) (name: s.name.text.trim(), role: s.role),
+      ]);
+      _say('Workflow saved. New orders use it; existing jobs keep their tasks.');
+    } catch (error) {
+      _say('$error');
+    } finally {
+      service.dispose();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(StarSpace.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    _loaded
+                        ? '${_stages.length} stage${_stages.length == 1 ? '' : 's'}'
+                        : '',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _busy ? null : _save,
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('Save'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _add,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add stage'),
+                ),
+              ],
+            ),
+            const SizedBox(height: StarSpace.sm),
+            if (!_loaded)
+              const StarSkeletonList(rows: 4, rowHeight: 56)
+            else if (_stages.isEmpty)
+              Text(
+                'No stages yet.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              )
+            else
+              for (var i = 0; i < _stages.length; i++) _stageRow(theme, i),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stageRow(ThemeData theme, int index) {
+    final stage = _stages[index];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: StarSpace.sm),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            Icons.drag_indicator,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: StarSpace.sm),
+          Expanded(
+            child: TextField(
+              controller: stage.name,
+              decoration: InputDecoration(
+                labelText: 'Stage ${index + 1}',
+                isDense: true,
+              ),
+            ),
+          ),
+          const SizedBox(width: StarSpace.sm),
+          SizedBox(
+            width: 180,
+            child: DropdownButton<String>(
+              value: _roles.any((r) => r.roleKey == stage.role)
+                  ? stage.role
+                  : null,
+              isExpanded: true,
+              items: _roles
+                  .map(
+                    (role) => DropdownMenuItem<String>(
+                      value: role.roleKey,
+                      child: Text(role.name, overflow: TextOverflow.ellipsis),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: (value) =>
+                  setState(() => stage.role = value ?? stage.role),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.arrow_upward, size: 18),
+            tooltip: 'Move up',
+            onPressed: index == 0 ? null : () => _move(index, -1),
+          ),
+          IconButton(
+            icon: const Icon(Icons.arrow_downward, size: 18),
+            tooltip: 'Move down',
+            onPressed: index == _stages.length - 1 ? null : () => _move(index, 1),
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline, size: 18),
+            tooltip: 'Remove stage',
+            onPressed: () => _remove(index),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StageDraft {
+  _StageDraft(String name, this.role) : name = TextEditingController(text: name);
+
+  final TextEditingController name;
+  String role;
+
+  void dispose() => name.dispose();
 }

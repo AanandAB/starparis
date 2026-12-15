@@ -89,6 +89,7 @@ import {
   updateRole,
   updateRoleSchema,
 } from './roles';
+import { listStages, setStages, setStagesSchema } from './workflow';
 import { loadSettings, saveSettings, settingsSchema } from './settings';
 import { prepareVendorJobPatch } from './vendors';
 import { currentHead, pullChanges, pushMutations } from './sync';
@@ -764,6 +765,29 @@ app.delete('/v1/roles/:key', async (c) => {
     return c.json(error(result.code!, result.message!), result.code === 'NOT_FOUND' ? 404 : 409);
   }
   return c.json({ ok: true });
+});
+
+app.get('/v1/workflow/stages', async (c) => {
+  const ctx = c.get('auth');
+  const session = await loadSession(c.env, ctx);
+  if (!session.ok) return c.json(error(session.code, session.message), 401);
+  return c.json({ stages: await listStages(c.env, ctx.tenantId) });
+});
+
+app.put('/v1/workflow/stages', async (c) => {
+  const ctx = c.get('auth');
+  const session = await loadSession(c.env, ctx);
+  if (!session.ok) return c.json(error(session.code, session.message), 401);
+  if (!can(ctx.role as never, 'settings.manage')) {
+    return c.json(error('PERMISSION_DENIED', 'Only the owner edits the workflow.'), 403);
+  }
+  const parsed = setStagesSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json(error('BAD_REQUEST', parsed.error.issues[0]?.message ?? 'Check the details.'), 400);
+  }
+  const result = await setStages(c.env, ctx, parsed.data);
+  if (!result.ok) return c.json(error(result.code!, result.message!), 409);
+  return c.json({ stages: result.stages });
 });
 
 app.get('/v1/reports/vat', async (c) => {
