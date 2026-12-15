@@ -95,6 +95,7 @@ export interface AccessTokenInput {
   tenantId: string;
   branchId: string | null;
   role: string;
+  permissions: Record<string, string>;
   permissionVersion: number;
   deviceId: string;
 }
@@ -110,6 +111,7 @@ export async function signAccessToken(
     tid: input.tenantId,
     bid: input.branchId,
     role: input.role,
+    perm: input.permissions,
     pv: input.permissionVersion,
     dv: input.deviceId,
   })
@@ -134,11 +136,16 @@ export async function verifyAccessToken(
     const dv = payload.dv;
     if (typeof sub !== 'string' || typeof tid !== 'string') return null;
     if (typeof role !== 'string' || typeof dv !== 'string') return null;
+    const perm = payload.perm;
     return {
       userId: sub,
       tenantId: tid,
       branchId: typeof payload.bid === 'string' ? payload.bid : null,
       role,
+      permissions:
+        typeof perm === 'object' && perm !== null
+          ? (perm as Record<string, string>)
+          : {},
       permissionVersion: typeof payload.pv === 'number' ? payload.pv : 0,
       deviceId: dv,
     };

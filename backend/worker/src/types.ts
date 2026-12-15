@@ -23,6 +23,8 @@ export interface AuthContext {
   tenantId: string;
   branchId: string | null;
   role: string;
+  /** Effective permissions (role merged with grants), carried in the token. */
+  permissions: Record<string, string>;
   permissionVersion: number;
   deviceId: string;
 }
@@ -34,6 +36,7 @@ export interface TokenClaims {
   role: string;
   pv: number;
   dv: string;
+  perm: Record<string, string>;
 }
 
 export type MutationOp = 'insert' | 'patch' | 'delete';

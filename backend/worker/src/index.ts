@@ -64,7 +64,7 @@ import {
 } from './price_book';
 import { verifyAccessToken, fromBase64 } from './crypto';
 import { leaseBlock } from './numbers';
-import { can } from './policy';
+import { can, may } from './policy';
 import {
   ageingReport,
   expensesByCategory,
@@ -75,7 +75,9 @@ import {
 import {
   createStaff,
   createStaffSchema,
+  grantSchema,
   listStaff,
+  setGrants,
   updateStaff,
   updateStaffSchema,
 } from './staff';
@@ -667,11 +669,42 @@ app.patch('/v1/staff/:id', async (c) => {
   return c.json({ staff: result.staff });
 });
 
+app.put('/v1/staff/:id/grants', async (c) => {
+  const ctx = c.get('auth');
+  const session = await loadSession(c.env, ctx);
+  if (!session.ok) return c.json(error(session.code, session.message), 401);
+  if (!can(ctx.role as never, 'user.manage')) {
+    return c.json(error('PERMISSION_DENIED', 'Only an owner manages staff.'), 403);
+  }
+
+  const parsed = grantSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json(
+      error('BAD_REQUEST', parsed.error.issues[0]?.message ?? 'Check the details.'),
+      400,
+    );
+  }
+
+  const result = await setGrants(
+    c.env,
+    ctx.tenantId,
+    c.req.param('id'),
+    parsed.data.grants,
+  );
+  if (!result.ok) {
+    return c.json(
+      error(result.code!, result.message!),
+      result.code === 'NOT_FOUND' ? 404 : 409,
+    );
+  }
+  return c.json({ staff: result.staff });
+});
+
 app.get('/v1/reports/vat', async (c) => {
   const ctx = c.get('auth');
   const session = await loadSession(c.env, ctx);
   if (!session.ok) return c.json(error(session.code, session.message), 401);
-  if (!can(ctx.role as never, 'report.view')) {
+  if (!may(ctx, 'report.view')) {
     return c.json(error('PERMISSION_DENIED', 'Reports need report.view.'), 403);
   }
 
@@ -688,7 +721,7 @@ app.get('/v1/reports/expenses', async (c) => {
   const ctx = c.get('auth');
   const session = await loadSession(c.env, ctx);
   if (!session.ok) return c.json(error(session.code, session.message), 401);
-  if (!can(ctx.role as never, 'report.view')) {
+  if (!may(ctx, 'report.view')) {
     return c.json(error('PERMISSION_DENIED', 'Reports need report.view.'), 403);
   }
 
@@ -703,7 +736,7 @@ app.get('/v1/reports/tills', async (c) => {
   const ctx = c.get('auth');
   const session = await loadSession(c.env, ctx);
   if (!session.ok) return c.json(error(session.code, session.message), 401);
-  if (!can(ctx.role as never, 'report.view')) {
+  if (!may(ctx, 'report.view')) {
     return c.json(error('PERMISSION_DENIED', 'Reports need report.view.'), 403);
   }
 
@@ -719,7 +752,7 @@ app.get('/v1/reports/vat.csv', async (c) => {
   const ctx = c.get('auth');
   const session = await loadSession(c.env, ctx);
   if (!session.ok) return c.json(error(session.code, session.message), 401);
-  if (!can(ctx.role as never, 'report.view')) {
+  if (!may(ctx, 'report.view')) {
     return c.json(error('PERMISSION_DENIED', 'Reports need report.view.'), 403);
   }
 
@@ -740,7 +773,7 @@ app.get('/v1/reports/ageing', async (c) => {
   const ctx = c.get('auth');
   const session = await loadSession(c.env, ctx);
   if (!session.ok) return c.json(error(session.code, session.message), 401);
-  if (!can(ctx.role as never, 'report.view')) {
+  if (!may(ctx, 'report.view')) {
     return c.json(error('PERMISSION_DENIED', 'Reports need report.view.'), 403);
   }
 
@@ -757,7 +790,7 @@ app.get('/v1/audit', async (c) => {
   const ctx = c.get('auth');
   const session = await loadSession(c.env, ctx);
   if (!session.ok) return c.json(error(session.code, session.message), 401);
-  if (!canReadAudit(ctx.role)) {
+  if (!canReadAudit(ctx.role, ctx.permissions)) {
     return c.json(error('FORBIDDEN', 'Only a manager or the owner can read the audit trail.'), 403);
   }
 
@@ -921,7 +954,7 @@ async function requirePriceEdit(
   const ctx = c.get('auth');
   const session = await loadSession(c.env, ctx);
   if (!session.ok) return { ok: false, response: c.json(error(session.code, session.message), 401) };
-  if (!can(ctx.role as never, 'price.edit')) {
+  if (!may(ctx, 'price.edit')) {
     return {
       ok: false,
       response: c.json(error('PERMISSION_DENIED', 'Only an owner changes the catalogue.'), 403),

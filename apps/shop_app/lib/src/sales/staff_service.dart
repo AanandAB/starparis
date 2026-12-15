@@ -16,6 +16,7 @@ class StaffMember {
     required this.active,
     required this.hasPin,
     this.branchName,
+    this.grants = const <String>{},
   });
 
   factory StaffMember.fromJson(Map<String, Object?> json) {
@@ -27,6 +28,8 @@ class StaffMember {
       active: (json['active'] as num?)?.toInt() == 1,
       hasPin: (json['has_pin'] as num?)?.toInt() == 1,
       branchName: json['branch_name'] as String?,
+      grants: ((json['grants'] as List?)?.cast<String>().toSet()) ??
+          const <String>{},
     );
   }
 
@@ -37,6 +40,10 @@ class StaffMember {
   final bool active;
   final bool hasPin;
   final String? branchName;
+
+  /// Permission keys granted on top of the person's role — a multitasker's
+  /// extra access. Absent from older servers, so default to empty.
+  final Set<String> grants;
 
   String get roleLabel => switch (role) {
     'owner' => 'Owner',
@@ -107,6 +114,23 @@ class StaffService {
       'password': ?password,
       'pin': ?pin,
       if (clearPin) 'pin': null,
+    });
+    return StaffMember.fromJson(
+      (body['staff']! as Map).cast<String, Object?>(),
+    );
+  }
+
+  /// Replaces the person's whole grant set (extra access beyond their role).
+  /// The server constrains these to its grantable list and re-issues their
+  /// permissions on the next sync.
+  Future<StaffMember> setGrants(String id, Set<String> permissions) async {
+    final body = await _send('PUT', '/v1/staff/$id/grants', <String, Object?>{
+      'grants': permissions
+          .map((permission) => <String, Object?>{
+                'permission': permission,
+                'scope': 'all',
+              })
+          .toList(),
     });
     return StaffMember.fromJson(
       (body['staff']! as Map).cast<String, Object?>(),

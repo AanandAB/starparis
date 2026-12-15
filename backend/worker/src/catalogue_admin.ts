@@ -16,7 +16,7 @@
 
 import { z } from 'zod';
 
-import { can, type RoleKey } from './policy';
+import { may, type RoleKey } from './policy';
 import type { AuthContext, Env } from './types';
 
 // --- zod schemas -----------------------------------------------------------
@@ -194,7 +194,7 @@ export async function createMaterial(
   ctx: AuthContext,
   input: z.infer<typeof materialCreateSchema>,
 ): Promise<CatalogueAdminResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const existing = await env.DB.prepare(
     'SELECT id FROM materials WHERE tenant_id = ? AND code = ? AND deleted_at IS NULL',
@@ -256,7 +256,7 @@ export async function updateMaterial(
   materialId: string,
   patch: z.infer<typeof materialPatchSchema>,
 ): Promise<CatalogueAdminResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const before = await env.DB.prepare(
     'SELECT * FROM materials WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
@@ -308,7 +308,7 @@ export async function deleteMaterial(
   ctx: AuthContext,
   materialId: string,
 ): Promise<CatalogueAdminResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const before = await env.DB.prepare(
     'SELECT * FROM materials WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
@@ -354,7 +354,7 @@ export async function createMachine(
   ctx: AuthContext,
   input: z.infer<typeof machineCreateSchema>,
 ): Promise<CatalogueAdminResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -400,7 +400,7 @@ export async function updateMachine(
   machineId: string,
   patch: z.infer<typeof machinePatchSchema>,
 ): Promise<CatalogueAdminResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const before = await env.DB.prepare(
     'SELECT * FROM machines WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
@@ -452,7 +452,7 @@ export async function deleteMachine(
   ctx: AuthContext,
   machineId: string,
 ): Promise<CatalogueAdminResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const before = await env.DB.prepare(
     'SELECT * FROM machines WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
@@ -498,7 +498,7 @@ export async function createOperation(
   ctx: AuthContext,
   input: z.infer<typeof operationCreateSchema>,
 ): Promise<CatalogueAdminResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const existing = await env.DB.prepare(
     'SELECT id FROM operations WHERE tenant_id = ? AND code = ? AND deleted_at IS NULL',
@@ -562,7 +562,7 @@ export async function updateOperation(
   operationId: string,
   patch: z.infer<typeof operationPatchSchema>,
 ): Promise<CatalogueAdminResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const before = await env.DB.prepare(
     'SELECT * FROM operations WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
@@ -615,7 +615,7 @@ export async function deleteOperation(
   ctx: AuthContext,
   operationId: string,
 ): Promise<CatalogueAdminResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const before = await env.DB.prepare(
     'SELECT * FROM operations WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',

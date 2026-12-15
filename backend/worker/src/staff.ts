@@ -11,7 +11,7 @@
  *    account. That is a real support incident avoided, not a nicety.
  */
 import { z } from 'zod';
-import { can, type RoleKey } from './policy';
+import { can, GRANTABLE_PERMISSIONS, type Permission, type RoleKey } from './policy';
 import { hashPassword } from './crypto';
 import type { Env } from './types';
 
@@ -58,6 +58,8 @@ export interface StaffRow {
   active: number;
   has_pin: number;
   created_at: string;
+  /** Permission keys granted to this person beyond their role. */
+  grants: string[];
 }
 
 export async function listStaff(env: Env, tenantId: string): Promise<StaffRow[]> {
@@ -72,9 +74,29 @@ export async function listStaff(env: Env, tenantId: string): Promise<StaffRow[]>
       ORDER BY u.active DESC, u.name`,
   )
     .bind(tenantId)
-    .all<StaffRow>();
+    .all<Omit<StaffRow, 'grants'>>();
 
-  return result.results ?? [];
+  const staff = result.results ?? [];
+
+  // Explicit grants ride along so the owner sees (and can edit) who has been
+  // given extra access beyond their role.
+  const grantsResult = await env.DB.prepare(
+    `SELECT g.user_id, g.permission
+       FROM user_grants g
+       JOIN users u ON u.id = g.user_id
+      WHERE u.tenant_id = ?`,
+  )
+    .bind(tenantId)
+    .all<{ user_id: string; permission: string }>();
+
+  const byUser = new Map<string, string[]>();
+  for (const g of grantsResult.results ?? []) {
+    const list = byUser.get(g.user_id) ?? [];
+    list.push(g.permission);
+    byUser.set(g.user_id, list);
+  }
+
+  return staff.map((row) => ({ ...row, grants: byUser.get(row.id) ?? [] }));
 }
 
 const ROLE_NAMES: Record<RoleKey, string> = {
@@ -273,6 +295,55 @@ export async function updateStaff(
   await env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ?`)
     .bind(...values, targetId, tenantId)
     .run();
+
+  const staff = (await listStaff(env, tenantId)).find((row) => row.id === targetId);
+  return { ok: true, staff };
+}
+
+export const grantSchema = z.object({
+  grants: z.array(
+    z.object({
+      permission: z.enum(GRANTABLE_PERMISSIONS as [Permission, ...Permission[]]),
+      scope: z.enum(['own', 'branch', 'all']).default('all'),
+    }),
+  ),
+});
+
+/**
+ * Replaces a person's whole grant set in one atomic batch. The schema already
+ * constrains permissions to the grantable list, so the owner can hand out
+ * extra access but never a permission outside the curated set.
+ */
+export async function setGrants(
+  env: Env,
+  tenantId: string,
+  targetId: string,
+  grants: z.infer<typeof grantSchema>['grants'],
+): Promise<StaffResult> {
+  const target = await env.DB.prepare(
+    'SELECT id FROM users WHERE id = ? AND tenant_id = ?',
+  )
+    .bind(targetId, tenantId)
+    .first<{ id: string }>();
+  if (target == null) {
+    return { ok: false, code: 'NOT_FOUND', message: 'That person is not in this shop.' };
+  }
+
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM user_grants WHERE user_id = ?').bind(targetId),
+    ...grants.map((g) =>
+      env.DB.prepare(
+        `INSERT INTO user_grants (user_id, permission, scope, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).bind(targetId, g.permission, g.scope, now, now),
+    ),
+    // Bump the version so every device this person uses re-reads their rights
+    // on the next sync, without waiting for a full re-login.
+    env.DB.prepare(
+      'UPDATE users SET permission_version = permission_version + 1, updated_at = ? WHERE id = ?',
+    ).bind(now, targetId),
+  ]);
 
   const staff = (await listStaff(env, tenantId)).find((row) => row.id === targetId);
   return { ok: true, staff };

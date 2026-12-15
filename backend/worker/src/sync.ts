@@ -19,7 +19,7 @@
 
 import type { AuthContext, Env, Mutation, MutationResult } from './types';
 import { prepareVendorJobPatch } from './vendors';
-import { can, permits, redactCosts, type Permission, type RoleKey } from './policy';
+import { can, may, permits, redactCosts, type Permission, type RoleKey } from './policy';
 import { cascadeStage, prepareTaskPatch, taskEventStatement } from './tasks';
 import { prepareProofPatch, recordTimeEntry, ensureApprovalToken } from './proofs';
 import {
@@ -692,7 +692,7 @@ async function insertRow(
   row['version'] = 1;
   row['deleted_at'] = null;
 
-  if (!can(asRole(ctx.role), def.permission)) {
+  if (!may(ctx, def.permission)) {
     return reject(mutation, 'PERMISSION_DENIED', 'Not allowed to create this record');
   }
 
@@ -722,7 +722,7 @@ async function insertRow(
     status: 'applied',
     row_id: mutation.row_id,
     server_version: 1,
-    row: redactCosts(row, can(asRole(ctx.role), 'cost.view')),
+    row: redactCosts(row, may(ctx, 'cost.view')),
   };
 }
 
@@ -782,7 +782,7 @@ async function patchRow(
       status: 'rejected',
       row_id: mutation.row_id,
       server_version: currentVersion,
-      row: redactCosts(existing, can(asRole(ctx.role), 'cost.view')),
+      row: redactCosts(existing, may(ctx, 'cost.view')),
       error: {
         code: 'VERSION_CONFLICT',
         message: 'This record changed on another device.',
@@ -900,7 +900,7 @@ async function patchRow(
     status: versionMatches ? 'applied' : 'merged',
     row_id: mutation.row_id,
     server_version: nextVersion,
-    row: redactCosts(row, can(asRole(ctx.role), 'cost.view')),
+    row: redactCosts(row, may(ctx, 'cost.view')),
   };
 }
 
@@ -914,7 +914,7 @@ async function deleteRow(
   if (!def.softDelete) {
     return reject(mutation, 'DELETE_NOT_ALLOWED', 'This record cannot be deleted');
   }
-  if (!can(asRole(ctx.role), def.permission, 'branch')) {
+  if (!may(ctx, def.permission, 'branch')) {
     return reject(mutation, 'PERMISSION_DENIED', 'Not allowed to delete this record');
   }
 
@@ -1161,7 +1161,7 @@ async function insertPayment(
     status: 'applied',
     row_id: mutation.row_id,
     server_version: 1,
-    row: redactCosts(row, can(asRole(ctx.role), 'cost.view')),
+    row: redactCosts(row, may(ctx, 'cost.view')),
   };
 }
 
@@ -1265,7 +1265,7 @@ async function insertCreditNote(
     status: 'applied',
     row_id: mutation.row_id,
     server_version: 1,
-    row: redactCosts(row, can(asRole(ctx.role), 'cost.view')),
+    row: redactCosts(row, may(ctx, 'cost.view')),
   };
 }
 
@@ -1439,7 +1439,7 @@ export async function pullChanges(
     server_ts: row.server_ts,
     data: redactCosts(
       JSON.parse(row.row_json) as Row,
-      can(asRole(ctx.role), 'cost.view'),
+      may(ctx, 'cost.view'),
     ),
   }));
 

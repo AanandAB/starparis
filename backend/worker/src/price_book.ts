@@ -17,7 +17,7 @@
 
 import { z } from 'zod';
 
-import { can, type RoleKey } from './policy';
+import { may, type RoleKey } from './policy';
 import type { AuthContext, Env } from './types';
 
 export const rulePatchSchema = z
@@ -88,7 +88,7 @@ export async function updateRule(
   ruleId: string,
   patch: z.infer<typeof rulePatchSchema>,
 ): Promise<PriceBookResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const before = await env.DB.prepare(
     'SELECT * FROM price_rules WHERE id = ? AND tenant_id = ?',
@@ -139,7 +139,7 @@ export async function updateProduct(
   productId: string,
   patch: z.infer<typeof productPatchSchema>,
 ): Promise<PriceBookResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const before = await env.DB.prepare(
     'SELECT * FROM products WHERE id = ? AND tenant_id = ?',
@@ -205,7 +205,7 @@ export async function bulkAdjust(
   ctx: AuthContext,
   input: z.infer<typeof bulkAdjustSchema>,
 ): Promise<PriceBookResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const clauses: string[] = ['tenant_id = ?', 'active = 1'];
   const params: unknown[] = [ctx.tenantId];
@@ -334,7 +334,7 @@ export async function createProduct(
   ctx: AuthContext,
   input: z.infer<typeof createProductSchema>,
 ): Promise<PriceBookResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const existing = await env.DB.prepare(
     'SELECT id FROM products WHERE tenant_id = ? AND code = ? AND deleted_at IS NULL',
@@ -431,7 +431,7 @@ export async function setPriceBreak(
   ctx: AuthContext,
   input: z.infer<typeof priceBreakSchema>,
 ): Promise<PriceBookResult> {
-  if (!can(ctx.role as RoleKey, 'price.edit')) return forbidden();
+  if (!may(ctx, 'price.edit')) return forbidden();
 
   const product = await env.DB.prepare(
     'SELECT id FROM products WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',

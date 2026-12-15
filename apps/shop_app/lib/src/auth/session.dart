@@ -10,6 +10,7 @@ class Session {
     required this.deviceId,
     required this.permissionVersion,
     this.branchId,
+    this.permissions = const <String>{},
   });
 
   final String userId;
@@ -20,8 +21,23 @@ class Session {
   final String deviceId;
   final int permissionVersion;
 
+  /// Effective permission keys (role merged with grants) from the login
+  /// response. Empty only for sessions saved before grants shipped.
+  final Set<String> permissions;
+
   bool get isOwner => role == 'owner';
   bool get canCreateOrders => role != 'designer' && role != 'operator';
+
+  /// Whether this person can do [permission], checking the server-issued
+  /// effective set first and falling back to [fallbackRoles] when that set is
+  /// absent (a session persisted before grants existed).
+  bool hasPermission(
+    String permission, {
+    Set<String> fallbackRoles = const <String>{},
+  }) {
+    if (permissions.isNotEmpty) return permissions.contains(permission);
+    return fallbackRoles.contains(role);
+  }
 
   /// What the home screen opens to, per design §16.3.
   String get homeTitle => switch (role) {
@@ -46,6 +62,9 @@ class Session {
       name: user['name']! as String,
       deviceId: json['device_id']! as String,
       permissionVersion: (user['permission_version'] as num?)?.toInt() ?? 1,
+      permissions:
+          ((json['permissions'] as Map?)?.keys.cast<String>().toSet()) ??
+          const <String>{},
     );
   }
 
@@ -57,6 +76,7 @@ class Session {
     'name': name,
     'device_id': deviceId,
     'permission_version': permissionVersion,
+    'permissions': permissions.toList(),
   };
 
   factory Session.fromJson(Map<String, Object?> json) => Session(
@@ -67,6 +87,9 @@ class Session {
     name: json['name']! as String,
     deviceId: json['device_id']! as String,
     permissionVersion: (json['permission_version'] as num?)?.toInt() ?? 1,
+    permissions:
+        ((json['permissions'] as List?)?.cast<String>().toSet()) ??
+        const <String>{},
   );
 
   String encode() => jsonEncode(toJson());

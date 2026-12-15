@@ -142,6 +142,61 @@ export function can(
   return SCOPE_RANK[scope] >= SCOPE_RANK[at];
 }
 
+/** Permissions the owner may grant a staff member beyond their role. */
+export const GRANTABLE_PERMISSIONS: Permission[] = [
+  'price.edit',
+  'report.view',
+  'vendor.manage',
+  'cost.view',
+];
+
+/** Extra permissions granted to a specific user, keyed by permission. */
+export type Grants = Partial<Record<Permission, Scope>>;
+
+export function mergeScopes(
+  a: Scope | null | undefined,
+  b: Scope | null | undefined,
+): Scope | null {
+  if (a == null) return b ?? null;
+  if (b == null) return a;
+  return SCOPE_RANK[a] >= SCOPE_RANK[b] ? a : b;
+}
+
+/**
+ * Role permissions merged with explicit grants. Grants only ever ADD scope,
+ * never take a role's own permission away, so the owner cannot accidentally
+ * lock themselves or a role out.
+ */
+export function effectivePermissions(
+  role: RoleKey,
+  grants: Grants,
+): Record<Permission, Scope> {
+  const base = (DEFAULT_ROLE_PERMISSIONS[role] ?? {}) as Record<
+    Permission,
+    Scope
+  >;
+  const merged: Record<Permission, Scope> = { ...base };
+  for (const [permission, scope] of Object.entries(grants)) {
+    const key = permission as Permission;
+    merged[key] = mergeScopes(base[key], scope) ?? scope;
+  }
+  return merged;
+}
+
+/**
+ * Checks a caller's effective (role + grants) permissions. The merged map
+ * travels in the access token, so this needs no database round-trip.
+ */
+export function may(
+  ctx: { permissions: Record<string, string> },
+  permission: Permission,
+  at: Scope = 'own',
+): boolean {
+  const scope = ctx.permissions[permission] as Scope | undefined;
+  if (scope == null) return false;
+  return SCOPE_RANK[scope] >= SCOPE_RANK[at];
+}
+
 /** Row-level check: the answer depends on the row, not just the permission. */
 export function permits(
   ctx: { role: RoleKey; userId: string; branchId: string | null },

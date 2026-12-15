@@ -115,6 +115,9 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
         password: change.password,
         pin: change.pin,
       );
+      if (change.grants != null) {
+        await service.setGrants(member.id, change.grants!);
+      }
       messenger.showSnackBar(const SnackBar(content: Text('Saved.')));
       _refresh();
     } catch (error) {
@@ -451,13 +454,29 @@ class _NewStaffDialogState extends State<_NewStaffDialog> {
   }
 }
 
+/// The permissions an owner can grant on top of a role, with a human label.
+/// These mirror the Worker's grantable set (enforced server-side).
+const List<(String, String)> _grantOptions = <(String, String)>[
+  ('price.edit', 'Edit prices & catalogue'),
+  ('report.view', 'View reports & activity'),
+  ('vendor.manage', 'Manage vendors'),
+  ('cost.view', 'See cost prices'),
+];
+
 class _StaffChange {
-  const _StaffChange({this.role, this.active, this.password, this.pin});
+  const _StaffChange({
+    this.role,
+    this.active,
+    this.password,
+    this.pin,
+    this.grants,
+  });
 
   final String? role;
   final bool? active;
   final String? password;
   final String? pin;
+  final Set<String>? grants;
 }
 
 class _EditStaffDialog extends StatefulWidget {
@@ -474,6 +493,7 @@ class _EditStaffDialogState extends State<_EditStaffDialog> {
   final TextEditingController _pin = TextEditingController();
   late String _role = widget.member.role;
   late bool _active = widget.member.active;
+  late final Set<String> _grants = {...widget.member.grants};
 
   @override
   void dispose() {
@@ -499,12 +519,16 @@ class _EditStaffDialogState extends State<_EditStaffDialog> {
       return;
     }
 
+    final grantsChanged =
+        _grants.length != widget.member.grants.length ||
+        !_grants.containsAll(widget.member.grants);
     Navigator.of(context).pop(
       _StaffChange(
         role: _role == widget.member.role ? null : _role,
         active: _active == widget.member.active ? null : _active,
         password: password.isEmpty ? null : password,
         pin: pin.isEmpty ? null : pin,
+        grants: grantsChanged ? _grants : null,
       ),
     );
   }
@@ -589,6 +613,33 @@ class _EditStaffDialogState extends State<_EditStaffDialog> {
                   counterText: '',
                 ),
               ),
+              const SizedBox(height: StarSpace.md),
+              const Divider(),
+              Text('Extra permissions', style: theme.textTheme.titleSmall),
+              const SizedBox(height: StarSpace.xs),
+              Text(
+                'Grant access beyond this role — for a multitasker who fills '
+                'more than one job.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: StarSpace.sm),
+              for (final (permission, label) in _grantOptions)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  dense: true,
+                  title: Text(label),
+                  value: _grants.contains(permission),
+                  onChanged: (checked) => setState(() {
+                    if (checked ?? false) {
+                      _grants.add(permission);
+                    } else {
+                      _grants.remove(permission);
+                    }
+                  }),
+                ),
             ],
           ),
         ),

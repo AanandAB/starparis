@@ -53,8 +53,14 @@ export interface AuditQuery {
  * owner, a manager and the accountant. Asking for a separate flag here would
  * create a second place to get the permission matrix wrong.
  */
-export function canReadAudit(role: string): boolean {
-  return can(role as RoleKey, 'report.view');
+export function canReadAudit(
+  role: string,
+  permissions?: Record<string, string>,
+): boolean {
+  return (
+    can(role as RoleKey, 'report.view') ||
+    (permissions?.['report.view'] != null)
+  );
 }
 
 /**
@@ -71,7 +77,7 @@ export async function listAudit(
   // Defence in depth. The route answers 403 before reaching here, but a future
   // caller that forgets to check must get nothing rather than the shop's
   // history — an empty list is a "no", not an error to be swallowed.
-  if (!canReadAudit(ctx.role)) return { entries: [] };
+  if (!canReadAudit(ctx.role, ctx.permissions)) return { entries: [] };
 
   const where: string[] = ['a.tenant_id = ?'];
   const binds: unknown[] = [ctx.tenantId];

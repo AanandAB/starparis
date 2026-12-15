@@ -111,18 +111,27 @@ final StreamProvider<int> priceBookVersionProvider = StreamProvider<int>((ref) {
       .map((value) => int.tryParse(value ?? '0') ?? 0);
 });
 
-/// Owner-only in the default matrix; the Worker enforces it regardless, so this
-/// only decides whether the tab is worth showing.
+/// Effective `price.edit`: the owner's role, or a grant for a multitasking
+/// staff member. The Worker enforces it regardless, so this only decides
+/// whether the tab is worth showing.
 final Provider<bool> canEditPricesProvider = Provider<bool>((ref) {
   final session = ref.watch(sessionProvider);
-  return session?.role == 'owner';
+  return session?.hasPermission(
+        'price.edit',
+        fallbackRoles: const {'owner'},
+      ) ??
+      false;
 });
 
-/// Reports are whole-shop figures served by the API, and the permission matrix
-/// gives `report.view` to owner, manager and accountant only.
+/// Reports are whole-shop figures served by the API: `report.view` for owner,
+/// manager and accountant, plus any staff member granted it.
 final Provider<bool> canViewReportsProvider = Provider<bool>((ref) {
-  final role = ref.watch(sessionProvider)?.role;
-  return role == 'owner' || role == 'manager' || role == 'accountant';
+  final session = ref.watch(sessionProvider);
+  return session?.hasPermission(
+        'report.view',
+        fallbackRoles: const {'owner', 'manager', 'accountant'},
+      ) ??
+      false;
 });
 
 /// Staff management is the owner's alone: `user.manage` in the permission
@@ -131,19 +140,27 @@ final Provider<bool> canManageStaffProvider = Provider<bool>((ref) {
   return ref.watch(sessionProvider)?.role == 'owner';
 });
 
-/// Vendor work belongs to the owner, a manager and whoever coordinates vendors:
-/// `vendor.manage` in the matrix.
+/// Vendor work belongs to the owner, a manager and whoever coordinates
+/// vendors (`vendor.manage`), plus any staff member granted it.
 final Provider<bool> canManageVendorsProvider = Provider<bool>((ref) {
-  final role = ref.watch(sessionProvider)?.role;
-  return role == 'owner' || role == 'manager' || role == 'vendor_coordinator';
+  final session = ref.watch(sessionProvider);
+  return session?.hasPermission(
+        'vendor.manage',
+        fallbackRoles: const {'owner', 'manager', 'vendor_coordinator'},
+      ) ??
+      false;
 });
 
 /// The audit trail is read by the people who ask who changed a price: the same
-/// three roles the reports screen serves. The Worker enforces the same rule, so
-/// this only decides whether the menu item is worth showing.
+/// `report.view` gate as the reports screen (the Worker enforces it the same
+/// way), plus any staff member granted it.
 final Provider<bool> canViewAuditProvider = Provider<bool>((ref) {
-  final role = ref.watch(sessionProvider)?.role;
-  return role == 'owner' || role == 'manager' || role == 'accountant';
+  final session = ref.watch(sessionProvider);
+  return session?.hasPermission(
+        'report.view',
+        fallbackRoles: const {'owner', 'manager', 'accountant'},
+      ) ??
+      false;
 });
 
 /// Who runs the quick-sale (POS) counter: the counter role and the owner.

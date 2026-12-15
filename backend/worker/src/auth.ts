@@ -11,7 +11,7 @@
 
 import { z } from 'zod';
 import type { AuthContext, Env } from './types';
-import { DEFAULT_ROLE_PERMISSIONS, type RoleKey } from './policy';
+import { effectivePermissions, type Grants, type RoleKey } from './policy';
 import {
   newRefreshToken,
   normalisePhone,
@@ -106,7 +106,9 @@ export async function login(env: Env, input: LoginInput): Promise<AuthResult> {
   }
 
   const device = await resolveDevice(env, user, input);
-  const tokens = await issueTokens(env, user, device.id);
+  const grants = await loadGrants(env, user.id);
+  const permissions = effectivePermissions(user.role_key as RoleKey, grants);
+  const tokens = await issueTokens(env, user, device.id, permissions);
 
   await env.DB.prepare(
     'UPDATE devices SET last_seen_at = ?, app_version = ? WHERE id = ?',
@@ -137,7 +139,7 @@ export async function login(env: Env, input: LoginInput): Promise<AuthResult> {
         locale: user.locale,
         permission_version: Number(user.permission_version),
       },
-      permissions: DEFAULT_ROLE_PERMISSIONS[user.role_key as RoleKey] ?? {},
+      permissions,
       branches: branches.results ?? [],
       server_time: new Date().toISOString(),
       min_app_version: env.MIN_APP_VERSION,
@@ -186,6 +188,7 @@ async function issueTokens(
   env: Env,
   user: UserRow,
   deviceId: string,
+  permissions: Record<string, string>,
 ): Promise<Record<string, unknown>> {
   const accessToken = await signAccessToken(
     {
@@ -193,6 +196,7 @@ async function issueTokens(
       tenantId: user.tenant_id,
       branchId: user.branch_id,
       role: user.role_key,
+      permissions,
       permissionVersion: Number(user.permission_version),
       deviceId,
     },
@@ -284,7 +288,9 @@ export async function refreshSession(
     .bind(now.toISOString(), row.refresh_id)
     .run();
 
-  const tokens = await issueTokens(env, row, row.refresh_device_id);
+  const grants = await loadGrants(env, row.id);
+  const permissions = effectivePermissions(row.role_key as RoleKey, grants);
+  const tokens = await issueTokens(env, row, row.refresh_device_id, permissions);
 
   // Keep the rotation chain so a reuse can be traced back through devices.
   await env.DB.prepare('UPDATE refresh_tokens SET rotated_from = ? WHERE token_hash = ?')
@@ -308,7 +314,7 @@ export async function refreshSession(
         locale: row.locale,
         permission_version: Number(row.permission_version),
       },
-      permissions: DEFAULT_ROLE_PERMISSIONS[row.role_key as RoleKey] ?? {},
+      permissions,
       server_time: now.toISOString(),
     },
   };
@@ -399,4 +405,18 @@ async function audit(
 
 export function error(code: string, message: string): Record<string, unknown> {
   return { error: { code, message } };
+}
+
+/** A user's explicit grants, keyed by permission. Empty when none. */
+async function loadGrants(env: Env, userId: string): Promise<Grants> {
+  const { results } = await env.DB.prepare(
+    'SELECT permission, scope FROM user_grants WHERE user_id = ?',
+  )
+    .bind(userId)
+    .all<{ permission: string; scope: string }>();
+  const grants: Grants = {};
+  for (const row of results ?? []) {
+    (grants as Record<string, string>)[row.permission] = row.scope;
+  }
+  return grants;
 }
