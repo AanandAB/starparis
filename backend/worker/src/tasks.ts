@@ -108,6 +108,20 @@ export function prepareTaskPatch(
       }
     }
 
+    // A task that already belongs to someone may only be moved by that person
+    // or a manager. This is the ownership rule: role says *what* you may do,
+    // the assignment says *which* task is yours.
+    const owner =
+      existing['assigned_to'] != null ? String(existing['assigned_to']) : null;
+    if (owner != null && owner !== ctx.userId && !MANAGERS.has(ctx.role)) {
+      return {
+        error: {
+          code: 'NOT_YOUR_TASK',
+          message: 'This task belongs to someone else.',
+        },
+      };
+    }
+
     // Server-owned timestamps: the client's clock is not trusted for these.
     const now = new Date().toISOString();
     if (to === 'in_progress') {
